@@ -85,6 +85,28 @@ const BLOCKED_SCHEMES = new Set(['javascript', 'data', 'file', 'blob'])
 
 const SCHEME_RE = /^([a-z][a-z0-9+.-]*):/i
 
+/** Host of an absolute URL, lowercased; undefined for anything unparseable. No WHATWG `URL` — this
+ * package runs in bare React Native, which does not polyfill it. */
+const HOST_RE = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#@]*@)?([^/?#:]+)/i
+
+function hostOf(url: string): string | undefined {
+  return HOST_RE.exec(url.trim())?.[1]?.toLowerCase()
+}
+
+/**
+ * https hosts that mean "hand this to the OS", not "load it as a page".
+ *
+ * eSewa's mobile `deeplink` is an https App Link rather than a custom scheme like Fonepay's
+ * `fonepayApp://` — so unlike a custom scheme, a WebView's navigation delegate has no signal
+ * in the URL itself telling it this is an app handoff and not a normal page load. Left as
+ * `allow`, the single-use link gets requested by the WebView's own navigation before Android
+ * ever hands it to the eSewa app (iOS's WKWebView catches the Universal Link earlier in the
+ * same navigation and does not have this problem) — the app then opens to report the link
+ * already spent. Listed here so it is lifted to `Linking.openURL` before the WebView ever
+ * requests it, same as every other handoff.
+ */
+const APP_LINK_HANDOFF_HOSTS = new Set(['rc-links.esewa.com.np', 'links.esewa.com.np'])
+
 /**
  * Classifies a navigation.
  *
@@ -107,7 +129,11 @@ export function classifyNavigation(url: string): Navigation {
   if (!match) return { kind: 'allow' } // relative or scheme-less: same-document
 
   const scheme = (match[1] ?? '').toLowerCase()
-  if (scheme === 'http' || scheme === 'https') return { kind: 'allow' }
+  if (scheme === 'http' || scheme === 'https') {
+    const host = hostOf(url)
+    if (host && APP_LINK_HANDOFF_HOSTS.has(host)) return { kind: 'handoff', scheme }
+    return { kind: 'allow' }
+  }
   if (scheme === 'about') return { kind: 'allow' } // about:blank, the initial load
   if (BLOCKED_SCHEMES.has(scheme)) return { kind: 'block', scheme }
   return { kind: 'handoff', scheme }

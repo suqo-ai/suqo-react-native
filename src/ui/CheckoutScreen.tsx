@@ -94,6 +94,12 @@ export function CheckoutScreen({
   const closingRef = useRef(false)
   const aliveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const readyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Set the moment a handoff is launched, compared against on the next one. Android fires
+  // `onShouldStartLoadWithRequest` and `onNavigationStateChange` for the same navigation —
+  // see `CheckoutWebView` — and a repeat is harmless for a bank app that just refocuses, but
+  // not for a gateway whose link is single-use: a second `openExternal` call there launches
+  // the same App Link again, and the gateway reads that as a second, separate attempt.
+  const lastHandoffUrl = useRef<string | null>(null)
 
   const clearTimers = useCallback(() => {
     if (aliveTimer.current) clearTimeout(aliveTimer.current)
@@ -264,6 +270,11 @@ export function CheckoutScreen({
         log('handoff.ignored', { scheme, reason: 'no active session' })
         return
       }
+      if (lastHandoffUrl.current === handoffUrl) {
+        log('handoff.deduped', { scheme })
+        return
+      }
+      lastHandoffUrl.current = handoffUrl
       onEvent?.({ type: 'handoff', sessionId: current.sessionId, scheme })
       void openExternal(handoffUrl, openUrl).then((opened) => {
         log('handoff.result', { scheme, opened })

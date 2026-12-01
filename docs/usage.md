@@ -157,6 +157,7 @@ from its own record.
 | `insets`       | measured                   | See [Safe-area insets](#safe-area-insets--pass-them-if-you-can). |
 | `debug`        | `false`                    | Turns on this package's redacted console logging.                |
 | `onEvent`      | —                          | A debug stream for your own logs. Not a payment signal.          |
+| `openUrl`      | —                          | Replaces `Linking.openURL` for a bank/wallet handoff. See [below](#openurl--only-for-the-scheme-that-actually-needs-it). |
 
 ### Safe-area insets — pass them if you can
 
@@ -190,6 +191,26 @@ Every event carries `sessionId`:
 | `load_error`     | The WebView itself failed to load the page.                     |
 | `unavailable`    | `{ reason }` — the session cannot be paid at all. See below.     |
 | `settled`        | `{ outcome }` — the sheet's one outcome, mirrors what `open()` resolved with. |
+
+### `openUrl` — only for the scheme that actually needs it
+
+Most handoffs need nothing from you: `https://` App Links (eSewa's mobile deeplink included)
+and ordinary custom schemes already go through `Linking.openURL` on their own. `openUrl` exists
+for one narrow case — a bank app whose scheme is **mixed-case**, like Fonepay's `fonepayApp://`.
+`Linking.openURL` lowercases the scheme before building the Android intent, and IntentFilter
+matching is case-sensitive, so such an app is unreachable through it even though a browser
+opens the same link fine.
+
+A launcher that preserves the scheme as written (`expo-intent-launcher`'s
+`startActivityAsync`, for instance) fixes that — but **scope it to the scheme that needs it**.
+That kind of launcher typically starts the target activity with
+`startActivityForResult` rather than a plain `startActivity`, which puts your activity in a
+parent/child relationship with whatever it opens. An https App Link has no casing problem to
+work around (`https` is already lowercase), so routing it through the same launcher gains
+nothing and risks a gateway that does not expect to be launched "for a result" behaving
+differently than it would from a plain tap. Check the scheme and fall through to
+`Linking.openURL` for everything that is not the specific mixed-case scheme you are working
+around — see `example/src/openUrl.ts` for the pattern this package's own example uses.
 
 ### `unavailable` is an event, not a callback
 
