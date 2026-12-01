@@ -285,6 +285,19 @@ describe('the WebView', () => {
     expect(Linking.opened).toEqual(['fonepayApp://payment/?x=1'])
   })
 
+  it('hands off once even when Android reports the same navigation twice', async () => {
+    // `onShouldStartLoadWithRequest` and `onNavigationStateChange` both fire for one
+    // navigation on Android. A single-use gateway link opened twice is a second, separate
+    // attempt to the gateway — unlike a bank app, which just refocuses.
+    mount()
+
+    webView().onShouldStartLoadWithRequest?.({ url: 'https://rc-links.esewa.com.np/pay/VkQ=' })
+    webView().onNavigationStateChange?.({ url: 'https://rc-links.esewa.com.np/pay/VkQ=' })
+    await act(async () => {})
+
+    expect(Linking.opened).toEqual(['https://rc-links.esewa.com.np/pay/VkQ='])
+  })
+
   it('reports a failed handoff without settling the payment', async () => {
     Linking.openURLError = new Error('no activity found')
     const onEvent = vi.fn()

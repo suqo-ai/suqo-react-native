@@ -108,6 +108,24 @@ describe('classifyNavigation', () => {
     })
   })
 
+  it('hands eSewa\'s https App Link to the OS rather than letting the WebView load it', () => {
+    expect(classifyNavigation('https://rc-links.esewa.com.np/pay/VkQ=')).toEqual({
+      kind: 'handoff',
+      scheme: 'https',
+    })
+    expect(classifyNavigation('https://links.esewa.com.np/pay/VkQ=')).toEqual({
+      kind: 'handoff',
+      scheme: 'https',
+    })
+  })
+
+  it('does not hand off an unrelated https host that merely contains "esewa"', () => {
+    expect(classifyNavigation('https://notesewa.com.np/pay/x')).toEqual({ kind: 'allow' })
+    expect(classifyNavigation('https://rc-links.esewa.com.np.evil.test/pay/x')).toEqual({
+      kind: 'allow',
+    })
+  })
+
   it('hands an Android intent url to the OS', () => {
     expect(classifyNavigation('intent://payment/?emandate=x#Intent;scheme=fonepayApp;end')).toEqual(
       { kind: 'handoff', scheme: 'intent' }
