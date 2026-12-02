@@ -6,8 +6,11 @@ import {
   classifyNavigation,
   isAppHandoff,
   LIVE_ORIGIN,
+  originOf,
+  pathAndQueryOf,
   resolveBaseUrl,
   SANDBOX_ORIGIN,
+  withAppSuccessUrl,
 } from '../src/urls'
 
 describe('buildCheckoutUrl', () => {
@@ -54,6 +57,31 @@ describe('buildCheckoutUrl', () => {
 
   it('refuses a blank subscription id', () => {
     expect(() => buildCheckoutUrl('https://test.suqo.ai', '  ')).toThrow(SuqoConfigError)
+  })
+})
+
+describe('withAppSuccessUrl', () => {
+  const CHECKOUT_URL = 'https://test.suqo.ai/c/abc-123'
+
+  it("appends the app's own return link as a hash, not a query param", () => {
+    expect(withAppSuccessUrl(CHECKOUT_URL, 'suqoexample://payment-success')).toBe(
+      `${CHECKOUT_URL}#appSuccessUrl=suqoexample%3A%2F%2Fpayment-success`
+    )
+  })
+
+  it('percent-encodes a value that itself carries a fragment, like an intent:// wrapper', () => {
+    const value = 'intent://payment-success#Intent;scheme=suqoexample;end'
+    const result = withAppSuccessUrl(CHECKOUT_URL, value)
+    // Encoded once as a whole: the inner `#` must not start a second, real fragment that
+    // swallows the query-parsing regex on the other end.
+    expect(result).toBe(`${CHECKOUT_URL}#appSuccessUrl=${encodeURIComponent(value)}`)
+    expect(result.indexOf('#')).toBe(result.lastIndexOf('#'))
+  })
+
+  it('leaves the url unchanged when nothing is given', () => {
+    expect(withAppSuccessUrl(CHECKOUT_URL, undefined)).toBe(CHECKOUT_URL)
+    expect(withAppSuccessUrl(CHECKOUT_URL, '')).toBe(CHECKOUT_URL)
+    expect(withAppSuccessUrl(CHECKOUT_URL, '   ')).toBe(CHECKOUT_URL)
   })
 })
 
@@ -144,5 +172,48 @@ describe('classifyNavigation', () => {
   it('never hands a blocked scheme to the OS', () => {
     expect(isAppHandoff('javascript:alert(1)')).toBe(false)
     expect(isAppHandoff('data:text/html,x')).toBe(false)
+  })
+})
+
+describe('originOf', () => {
+  it('extracts scheme, host and port from an http(s) url', () => {
+    expect(originOf('https://test.suqo.ai/c/abc?x=1#y')).toBe('https://test.suqo.ai')
+    expect(originOf('http://10.0.2.2:3000/c/abc')).toBe('http://10.0.2.2:3000')
+  })
+
+  it('returns a bare path unchanged, having nothing to extract', () => {
+    expect(originOf('/payment-success?pidx=1')).toBe('/payment-success?pidx=1')
+  })
+})
+
+describe('pathAndQueryOf', () => {
+  it('strips the origin of an http(s) url, keeping path, query and fragment', () => {
+    expect(pathAndQueryOf('https://test.suqo.ai/payment-success?pidx=abc#frag')).toBe(
+      '/payment-success?pidx=abc#frag'
+    )
+  })
+
+  it('returns a bare path unchanged', () => {
+    expect(pathAndQueryOf('/payment-success?pidx=1')).toBe('/payment-success?pidx=1')
+  })
+
+  it('treats a custom scheme\'s whole remainder as the path, not an authority', () => {
+    // `suqoexample://payment-success?pidx=1` has no real host to strip — "payment-success"
+    // is the path Linking/Expo Router already route to, not a hostname a strict URL parser
+    // would discard.
+    expect(pathAndQueryOf('suqoexample://payment-success?pidx=1')).toBe(
+      '/payment-success?pidx=1'
+    )
+  })
+
+  it('adds the leading slash a bare custom-scheme remainder is missing', () => {
+    expect(pathAndQueryOf('suqoexample://payment-success')).toBe('/payment-success')
+  })
+
+  it('rebuilds a trusted checkout URL from a deep link with no real origin', () => {
+    const deepLink = 'suqoexample://payment-success?pidx=mock123'
+    expect(originOf('https://test.suqo.ai/c/abc') + pathAndQueryOf(deepLink)).toBe(
+      'https://test.suqo.ai/payment-success?pidx=mock123'
+    )
   })
 })

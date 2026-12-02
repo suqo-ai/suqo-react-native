@@ -12,30 +12,42 @@ import { webViewSpy } from 'react-native-webview'
 
 import { MESSAGE_SOURCE } from '../src/bridge'
 import { SuqoProvider, useSuqoCheckout } from '../src/index'
+import type { SuqoCheckoutHandle } from '../src/SuqoProvider'
 import type { SuqoCheckoutOptions, SuqoEvent, SuqoOutcome } from '../src/types'
 
-/** Opens a checkout as soon as it mounts, and hands the promise back to the test. */
+/** Opens a checkout as soon as it mounts, and hands the promise and the handle back to the test. */
 function Opener({
   options,
   onPromise,
+  onHandle,
 }: {
   options: SuqoCheckoutOptions
   onPromise(promise: Promise<SuqoOutcome>): void
+  onHandle?(handle: SuqoCheckoutHandle): void
 }) {
-  const { open, close } = useSuqoCheckout()
+  const handle = useSuqoCheckout()
+  // Every render, not just the mount-time one: `resumeFromUrl`'s identity changes whenever
+  // the active session changes, and the test needs the current one, not whatever this
+  // closure captured before `open()` had run.
+  onHandle?.(handle)
   useEffect(() => {
-    onPromise(open(options))
-    return () => close()
+    onPromise(handle.open(options))
+    return () => handle.close()
   }, [])
   return null
 }
 
 let tree: ReactTestRenderer | null = null
+let handle: SuqoCheckoutHandle | null = null
 
 /** Mounts a provider whose child opens a checkout immediately. */
 function mount(
   options: Partial<SuqoCheckoutOptions> = {},
-  providerProps: { onEvent?: (event: SuqoEvent) => void; loadingLabel?: string } = {}
+  providerProps: {
+    onEvent?: (event: SuqoEvent) => void
+    loadingLabel?: string
+    appSuccessUrl?: string
+  } = {}
 ): Promise<SuqoOutcome> {
   let promise!: Promise<SuqoOutcome>
 
@@ -49,12 +61,25 @@ function mount(
           onPromise: (p: Promise<SuqoOutcome>) => {
             promise = p
           },
+          onHandle: (h) => {
+            handle = h
+          },
         }),
       })
     )
   })
 
   return promise
+}
+
+/** Calls `resumeFromUrl` on the mounted provider's handle. */
+const resumeFromUrl = (url: string): boolean => {
+  if (!handle) throw new Error('nothing mounted')
+  let result = false
+  act(() => {
+    result = handle!.resumeFromUrl(url)
+  })
+  return result
 }
 
 /** The live WebView's props, as the stub last recorded them. */
@@ -104,6 +129,7 @@ beforeEach(() => {
 
 afterEach(() => {
   tree = null
+  handle = null
   vi.useRealTimers()
 })
 
@@ -111,6 +137,18 @@ describe('opening', () => {
   it('loads the embedded checkout route for the session', () => {
     mount()
     expect(webView().source.uri).toBe('https://test.suqo.ai/c/cks_1')
+  })
+
+  it("carries the app's own return link in the hash when the host set one", () => {
+    mount({}, { appSuccessUrl: 'suqoexample://payment-success' })
+    expect(webView().source.uri).toBe(
+      'https://test.suqo.ai/c/cks_1#appSuccessUrl=suqoexample%3A%2F%2Fpayment-success'
+    )
+  })
+
+  it('carries no hash at all when the host set no appSuccessUrl', () => {
+    mount()
+    expect(webView().source.uri).not.toContain('#')
   })
 
   it('rejects a second concurrent checkout rather than stacking sheets', async () => {
@@ -326,6 +364,71 @@ describe('the WebView', () => {
   it('keeps DOM storage on — the page holds its scoped payment token there', () => {
     mount()
     expect(webView().domStorageEnabled).toBe(true)
+  })
+})
+
+describe('resumeFromUrl', () => {
+  it("rebuilds the deep link onto the session's own origin and navigates there", () => {
+    mount()
+    expect(webView().source.uri).toBe('https://test.suqo.ai/c/cks_1')
+
+    const resumed = resumeFromUrl('suqoexample://payment-success?pidx=mock123')
+
+    expect(resumed).toBe(true)
+    expect(webView().source.uri).toBe('https://test.suqo.ai/payment-success?pidx=mock123')
+  })
+
+  it('does not remount the WebView — the navigation happens in place', () => {
+    mount()
+    expect(webViewSpy.mounts).toBe(1)
+
+    resumeFromUrl('suqoexample://payment-success?pidx=mock123')
+
+    expect(webViewSpy.mounts).toBe(1)
+  })
+
+  it('settles nothing by itself — only the page posting suqo:result does', async () => {
+    // The whole point: a deep link is a transport into the checkout page's own return
+    // route, never a shortcut that trusts its query string directly.
+    const onSuccess = vi.fn()
+    const promise = mount({ onSuccess })
+
+    resumeFromUrl('suqoexample://payment-success?pidx=mock123&status=success')
+    await act(async () => {})
+
+    expect(onSuccess).not.toHaveBeenCalled()
+
+    post({ type: 'suqo:result', status: 'success', params: { pidx: 'mock123' } })
+    await expect(promise).resolves.toMatchObject({ result: 'success' })
+    expect(onSuccess).toHaveBeenCalledTimes(1)
+  })
+
+  it('does nothing when there is no checkout open to resume', () => {
+    mount()
+    act(() => {
+      handle!.close()
+    })
+
+    const resumed = resumeFromUrl('suqoexample://payment-success?pidx=mock123')
+
+    expect(resumed).toBe(false)
+  })
+
+  it("does not leak a previous session's resumed url into the next one", async () => {
+    // Same provider, same handle — a second `open()` after the first session settled,
+    // which is what would actually carry stale state if `resumedUrl` were never reset.
+    mount()
+    resumeFromUrl('suqoexample://payment-success?pidx=mock123')
+    expect(webView().source.uri).toBe('https://test.suqo.ai/payment-success?pidx=mock123')
+
+    post({ type: 'suqo:result', status: 'success', params: {} })
+    await act(async () => {})
+
+    act(() => {
+      handle!.open({ sessionId: 'cks_2' })
+    })
+
+    expect(webView().source.uri).toBe('https://test.suqo.ai/c/cks_2')
   })
 })
 

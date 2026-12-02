@@ -3,11 +3,18 @@ import type { ReactNode } from 'react'
 
 import { SuqoConfigError } from './errors'
 import type { OpenUrl } from './handoff'
-import { setDebug } from './log'
+import { log, setDebug } from './log'
 import type { CheckoutSession } from './session'
 import { createSession } from './session'
 import type { SuqoCheckoutOptions, SuqoEvent, SuqoInsets, SuqoOutcome } from './types'
-import { buildCheckoutUrl, DEFAULT_CHECKOUT_PATH, resolveBaseUrl } from './urls'
+import {
+  buildCheckoutUrl,
+  DEFAULT_CHECKOUT_PATH,
+  originOf,
+  pathAndQueryOf,
+  resolveBaseUrl,
+  withAppSuccessUrl,
+} from './urls'
 import type { CheckoutMode } from './urls'
 import { CheckoutScreen } from './ui/CheckoutScreen'
 
@@ -54,6 +61,24 @@ export interface SuqoProviderProps {
    * do. Leave unset and the launch goes through `Linking` as before.
    */
   openUrl?: OpenUrl
+  /**
+   * This app's own return link, for a gateway that can hand control back to it directly
+   * instead of SUQO's shared checkout domain — which no single app can claim ownership of
+   * via Android App Links / iOS Universal Links.
+   *
+   * Used today by eSewa only, and only when set: its mobile flow redirects to whatever URL
+   * the checkout page gives it, and without this that is always SUQO's own domain. A plain
+   * custom scheme is enough on both platforms — `myapp://payment-success`, no Android
+   * `intent://` wrapper needed, since that wrapper exists only to preserve a scheme's exact
+   * case and a scheme you chose yourself has no reason to be mixed-case. Reaches the
+   * checkout page as `#appSuccessUrl=<encoded>` on the checkout URL, the same way the browser
+   * SDK passes its own host origin — in the hash, so a gateway's own return parameters can
+   * never corrupt it.
+   *
+   * Leave unset and eSewa (and every other gateway) behaves exactly as it did before this
+   * existed.
+   */
+  appSuccessUrl?: string
   children: ReactNode
 }
 
@@ -67,6 +92,24 @@ export interface SuqoCheckoutHandle {
   open(options: SuqoCheckoutOptions): Promise<SuqoOutcome>
   /** Closes the sheet as though the buyer dismissed it. */
   close(): void
+  /**
+   * Re-navigates the active checkout's WebView to a URL delivered outside it — an
+   * `intent://`/custom-scheme deep link the OS handed to this app directly (a return from a
+   * bank's own app, say), rather than a `suqo:result` message posted from inside the
+   * checkout page.
+   *
+   * Only `url`'s path, query and fragment are used; they are combined with the session's
+   * own, already-resolved origin — a deep link typically carries no real origin of its own
+   * (a custom scheme is not a host), and even if it did, the session's origin is the only
+   * one ever trusted. This is a transport for those query parameters into the checkout
+   * page's own return route, never a shortcut around it: the page still runs the same
+   * verification call and still posts `suqo:result` itself once it has, exactly as it would
+   * reaching that route by a normal in-page navigation. Nothing here settles the checkout
+   * directly from `url`'s own contents.
+   *
+   * Returns `false`, and logs under `debug`, when there is no checkout open to resume.
+   */
+  resumeFromUrl(url: string): boolean
 }
 
 export const SuqoContext = createContext<SuqoCheckoutHandle | null>(null)
@@ -95,6 +138,7 @@ export function SuqoProvider({
   debug = false,
   onEvent,
   openUrl,
+  appSuccessUrl,
   children,
 }: SuqoProviderProps) {
   // Applied during render rather than in an effect so a log from the first `open()` in a
@@ -102,6 +146,10 @@ export function SuqoProvider({
   setDebug(debug)
 
   const [active, setActive] = useState<ActiveCheckout | null>(null)
+  // The URL actually shown, once `resumeFromUrl` has redirected the WebView away from the
+  // checkout URL `open()` built. Reset on every new `open()` so a previous session's resumed
+  // location never leaks into the next one's first render.
+  const [resumedUrl, setResumedUrl] = useState<string | null>(null)
   /**
    * Bumped by `close()`, watched by the sheet.
    *
@@ -129,7 +177,10 @@ export function SuqoProvider({
       try {
         next = {
           session: createSession(options, onEvent),
-          url: buildCheckoutUrl(resolveBaseUrl(baseUrl, mode), options.sessionId, checkoutPath),
+          url: withAppSuccessUrl(
+            buildCheckoutUrl(resolveBaseUrl(baseUrl, mode), options.sessionId, checkoutPath),
+            appSuccessUrl
+          ),
         }
       } catch (error) {
         return Promise.reject(error)
@@ -137,9 +188,10 @@ export function SuqoProvider({
 
       openRef.current = true
       setActive(next)
+      setResumedUrl(null)
       return next.session.promise
     },
-    [baseUrl, mode, checkoutPath, onEvent]
+    [baseUrl, mode, checkoutPath, onEvent, appSuccessUrl]
   )
 
   const close = useCallback(() => {
@@ -147,7 +199,24 @@ export function SuqoProvider({
     setCloseSignal((value) => value + 1)
   }, [])
 
-  const value = useMemo<SuqoCheckoutHandle>(() => ({ open, close }), [open, close])
+  const resumeFromUrl = useCallback(
+    (url: string): boolean => {
+      if (!active) {
+        log('resume.ignored', { reason: 'no active session' })
+        return false
+      }
+      const target = originOf(active.url) + pathAndQueryOf(url)
+      log('resume.navigate', { url: target })
+      setResumedUrl(target)
+      return true
+    },
+    [active]
+  )
+
+  const value = useMemo<SuqoCheckoutHandle>(
+    () => ({ open, close, resumeFromUrl }),
+    [open, close, resumeFromUrl]
+  )
 
   const onDismissed = useCallback(() => {
     openRef.current = false
@@ -159,7 +228,7 @@ export function SuqoProvider({
       {children}
       <CheckoutScreen
         session={active?.session ?? null}
-        url={active?.url ?? ''}
+        url={resumedUrl ?? active?.url ?? ''}
         title={title}
         loadingLabel={loadingLabel}
         debug={debug}

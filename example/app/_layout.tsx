@@ -48,6 +48,11 @@ function Providers() {
         // Android only, and only because Fonepay's app registers a mixed-case scheme that
         // `Linking` lowercases out of existence. See `src/openUrl.ts`.
         openUrl={openUrl}
+        // eSewa only: lets it hand control back to this app directly (via the
+        // `suqoexample://` scheme already declared in app.json / AndroidManifest.xml)
+        // instead of SUQO's shared checkout domain. See `app/payment-success.tsx`, the
+        // route this actually lands on.
+        appSuccessUrl="suqoexample://payment-success"
       >
         <Stack
           screenOptions={{
@@ -60,6 +65,8 @@ function Providers() {
           <Stack.Screen name="index" options={{ title: 'SUQO SDK example' }} />
           <Stack.Screen name="await" options={{ title: 'await open()' }} />
           <Stack.Screen name="events" options={{ title: 'Event log' }} />
+          {/* A pass-through for a deep-link return, not a screen — no header to flash. */}
+          <Stack.Screen name="payment-success" options={{ headerShown: false }} />
         </Stack>
       </SuqoProvider>
     </BaseUrlContext.Provider>

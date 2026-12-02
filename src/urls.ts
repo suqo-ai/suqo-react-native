@@ -71,6 +71,66 @@ export function buildCheckoutUrl(
   return origin + (path.startsWith('/') ? path : `/${path}`)
 }
 
+/**
+ * Appends the app's own return link onto the checkout URL, as `#appSuccessUrl=<encoded>`.
+ *
+ * Rides in the hash, not the query string, for the same reason the browser SDK puts its host
+ * origin there: NPS appends its own return parameters with a literal `?` rather than `&`, so
+ * anything added to a query string that reaches a gateway comes back mangled. A hash never
+ * leaves the WebView.
+ *
+ * `appSuccessUrl` is returned unset — `url` unchanged — when `appSuccessUrl` is undefined or
+ * blank: most integrations need nothing here, and an empty `#appSuccessUrl=` would be worse
+ * than no hash at all, something present for the checkout page to fail trying to use.
+ */
+export function withAppSuccessUrl(url: string, appSuccessUrl: string | undefined): string {
+  if (typeof appSuccessUrl !== 'string' || appSuccessUrl.trim() === '') return url
+  return `${url}#appSuccessUrl=${encodeURIComponent(appSuccessUrl.trim())}`
+}
+
+const HTTP_ORIGIN_RE = /^https?:\/\/[^/?#]*/i
+const SCHEME_AUTHORITY_RE = /^([a-z][a-z0-9+.-]*):\/\//i
+
+/**
+ * The scheme, host and port of an http(s) URL — everything up to the first `/`, `?` or `#`.
+ * Returns the input unchanged if it is not an http(s) URL with an origin to extract.
+ *
+ * Used to rebase a deep link onto the checkout session's actual, already-trusted origin —
+ * see `resumeFromUrl` on `SuqoCheckoutHandle`. Only ever applied to a session's own url,
+ * which `buildCheckoutUrl` already guarantees is http(s) — never to the deep link itself,
+ * which typically names no real host at all (see `pathAndQueryOf`).
+ */
+export function originOf(url: string): string {
+  const trimmed = url.trim()
+  const match = HTTP_ORIGIN_RE.exec(trimmed)
+  return match ? match[0] : trimmed
+}
+
+/**
+ * Everything after the origin: path, query and fragment.
+ *
+ * For an http(s) URL this strips the scheme and host like {@link originOf}'s complement. For
+ * anything else — a custom scheme, which is what a deep link actually is — there is no real
+ * host to strip: `myapp://payment-success?x=1` has nothing resembling DNS between `://` and
+ * the query string, so the whole remainder is the path, exactly how `Linking`/Expo Router
+ * already route such a link (`myapp://profile/123` → route `/profile/123`, not host
+ * `profile` path `/123`). Treating `payment-success` as an authority component and
+ * discarding it the way a strict URL parser would is the one thing this function exists to
+ * avoid.
+ */
+export function pathAndQueryOf(url: string): string {
+  const trimmed = url.trim()
+  const match = SCHEME_AUTHORITY_RE.exec(trimmed)
+  if (!match) return trimmed // no scheme/authority marker: already a bare path
+
+  const scheme = (match[1] ?? '').toLowerCase()
+  const rest = trimmed.slice(match[0].length)
+  if (scheme === 'http' || scheme === 'https') {
+    return rest.replace(/^[^/?#]*/, '')
+  }
+  return rest.startsWith('/') ? rest : `/${rest}`
+}
+
 /** What the WebView should do with a navigation it is about to start. */
 export type Navigation =
   /** Let the WebView load it. */

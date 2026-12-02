@@ -120,6 +120,133 @@ result always beats an earlier dismissal, because telling the app "nothing happe
 buyer's money moved would be the one actionable lie this SDK could tell. Only one outcome is
 ever delivered either way.
 
+### `resumeFromUrl` — when the return arrives as a deep link, not an https redirect
+
+Most gateways return the buyer by navigating the WebView to a `redirect_url`/`success_url` on
+SUQO's own checkout domain, same-origin as the checkout page, which this package lets load
+normally so the page can run its own verification call. Some flows instead hand control back
+through an `intent://` or custom-scheme deep link straight into your app — a bank's own app
+finishing and launching your app directly, say, rather than navigating to a shared https
+domain your app has no way to claim as its own (see the troubleshooting note on App Link
+ownership below).
+
+```ts
+const { resumeFromUrl } = useSuqoCheckout()
+
+// Wherever your app already receives deep links — `Linking.addEventListener('url', …)`,
+// Expo Router's file-based routing, or anything else.
+resumeFromUrl('myapp://payment-success?pidx=abc123') // => boolean
+```
+
+It does **not** settle the checkout from the deep link's own query string — that would be
+exactly the client-trust mistake `classifyNavigation` avoids everywhere else. Only the path,
+query and fragment are used; they are combined with the session's own already-resolved
+origin, and the WebView re-navigates there — the same `/payment-success` page a normal https
+return would have reached, running the same verification call and posting `suqo:result`
+itself. The deep link is a transport into that page, never a shortcut around it.
+
+Returns `false` when there is no checkout open to resume into — a deep link arriving with
+nothing waiting for it is a no-op, not an error.
+
+### `appSuccessUrl` — a gateway returning straight into this app
+
+`resumeFromUrl` is the *receiving* half of a deep-link return. `appSuccessUrl` is the sending
+half — it tells the checkout page itself to ask a gateway for that return, instead of SUQO's
+shared checkout domain:
+
+```tsx
+<SuqoProvider
+  baseUrl={…}
+  appSuccessUrl="myapp://payment-success"
+  // …
+>
+```
+
+Used today by eSewa only. Its mobile flow redirects the buyer to whatever URL the checkout
+page gives it when booking the payment — without `appSuccessUrl`, that is always SUQO's own
+domain, which no single app can claim via Android App Links / iOS Universal Links (the same
+problem `resumeFromUrl` exists to work around on the way back). With it set, eSewa hands
+control back to **this app directly**, which then calls `resumeFromUrl` with whatever it
+received — the two props are meant to be used together.
+
+A plain custom scheme is enough, and is the same value on both platforms —
+`myapp://payment-success`, no Android `intent://` wrapper. That wrapper exists only to
+preserve a scheme's exact letter-casing past `Linking.openURL`'s own lowercasing (see
+`openUrl` above); a scheme you chose yourself has no reason to be mixed-case, so there is
+nothing here for the wrapper to protect.
+
+Leave it unset and eSewa — and every other gateway — behaves exactly as it did before this
+prop existed.
+
+### Putting it together: letting eSewa return straight into your app
+
+`appSuccessUrl` and `resumeFromUrl` are two ends of one round trip. Neither does anything
+alone — `appSuccessUrl` only changes what URL eSewa is told about; something still has to
+*receive* that URL when eSewa actually redirects. Here is the whole path, using the names
+this package's own example app (`example/`) uses — pick your own scheme and route freely.
+
+**1. Register a custom scheme your app owns.** With Expo, `app.json`:
+
+```json
+{ "expo": { "scheme": "myapp" } }
+```
+
+Bare React Native: an intent-filter for `myapp` in `AndroidManifest.xml`, and a URL type for
+`myapp` in `Info.plist`/`SceneDelegate` on iOS. (See `example/android/app/src/main/AndroidManifest.xml`
+and `example/app.json` for exactly what Expo generates from the one line above.)
+
+**2. Pass `appSuccessUrl` to `SuqoProvider`, naming a route inside that scheme:**
+
+```tsx
+<SuqoProvider appSuccessUrl="myapp://payment-success" /* … */>
+```
+
+**3. Build the route that receives it.** With Expo Router, a file at that path is enough —
+`app/payment-success.tsx` maps `myapp://payment-success?pidx=…` straight to this screen, with
+`pidx` (and anything else eSewa appended) already parsed out:
+
+```tsx
+// app/payment-success.tsx
+import { useEffect } from 'react'
+import { useLocalSearchParams, useRouter } from 'expo-router'
+import { useSuqoCheckout } from '@suqo/react-native'
+
+export default function PaymentSuccessDeepLink() {
+  const router = useRouter()
+  const { resumeFromUrl } = useSuqoCheckout()
+  const params = useLocalSearchParams()
+
+  useEffect(() => {
+    const query = Object.entries(params)
+      .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+      .join('&')
+    resumeFromUrl(`/payment-success${query ? `?${query}` : ''}`)
+    if (router.canGoBack()) router.back()
+    else router.replace('/')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  return null
+}
+```
+
+This route is a pass-through, not a screen the buyer is meant to see: it hands off to
+`resumeFromUrl` and gets out of the way. `router.back()` over `router.replace('/')` when
+possible, so the screen that actually called `open()` — and is waiting on its outcome — is
+the one that resumes, not a fresh instance with no memory of the call.
+
+Using a different navigation library: the only requirement is reaching this code with
+whatever URL the OS delivered — `Linking.getInitialURL()` for a cold start,
+`Linking.addEventListener('url', …)` for a warm one — and calling `resumeFromUrl(url)` with
+it.
+
+**4. Test it without a live eSewa payment.** `example/mock-server.mjs`'s checkout page has a
+button — *"Simulate a bank's app returning via deep link, not https"* — that fires an
+`intent://…#Intent;scheme=…;end` link at your own app's scheme, landing on step 3's route
+exactly as a real return would. Watch `onEvent`/`adb logcat | grep suqo` for
+`resume.navigate` to confirm it reached `resumeFromUrl`, followed by the usual
+`alive`/`ready`/`settled` sequence once the WebView finishes the real verification call.
+
 ## `cancelled` is not `failed`
 
 `onFailure` receives `status: 'cancelled'` when the buyer backed out at the gateway, and
@@ -158,6 +285,7 @@ from its own record.
 | `debug`        | `false`                    | Turns on this package's redacted console logging.                |
 | `onEvent`      | —                          | A debug stream for your own logs. Not a payment signal.          |
 | `openUrl`      | —                          | Replaces `Linking.openURL` for a bank/wallet handoff. See [below](#openurl--only-for-the-scheme-that-actually-needs-it). |
+| `appSuccessUrl` | —                         | This app's own return link, for eSewa. See [below](#appsuccessurl--a-gateway-returning-straight-into-this-app). |
 
 ### Safe-area insets — pass them if you can
 

@@ -152,6 +152,7 @@ plainly here.
 | `debug`         | `false`                    | Turns on this package's redacted console logging.             |
 | `onEvent`       | —                          | A debug stream for your own logs. Not a payment signal.       |
 | `openUrl`       | —                          | Replaces `Linking.openURL`, only for a mixed-case-scheme bank app. See [docs/usage.md](./docs/usage.md#openurl--only-for-the-scheme-that-actually-needs-it). |
+| `appSuccessUrl` | —                          | This app's own return link, for eSewa. See [docs/usage.md](./docs/usage.md#appsuccessurl--a-gateway-returning-straight-into-this-app). |
 
 ### Safe-area insets — pass them if you can
 
