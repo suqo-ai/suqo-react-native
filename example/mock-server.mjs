@@ -60,7 +60,10 @@ const CHECKOUT = page(
    <a class="btn alt" href="intent://pay/?q=1#Intent;scheme=suqoexample;package=ai.suqo.sdkexample;end">intent:// via link (gesture)</a>
    <button class="btn alt" onclick="goIntent()">intent:// sync in onclick (gesture)</button>
    <button class="btn alt" onclick="goIntentAfterAwait()">intent:// after await (gesture expired)</button>
-   <button class="btn alt" onclick="goFonepayIntent()">intent:// Fonepay (mixed-case scheme)</button>`,
+   <button class="btn alt" onclick="goFonepayIntent()">intent:// Fonepay (mixed-case scheme)</button>
+   <a class="btn alt" href="intent://payment-success?pidx=mock-deeplink-1#Intent;scheme=suqoexample;package=ai.suqo.sdkexample;end">
+     Simulate a bank's app returning via deep link, not https
+   </a>`,
   `
   // Three ways to reach the same intent:// URL, aimed at the example app's own scheme so a
   // launch that works is visible: the app comes back to the front. Real Fonepay navigates
@@ -140,6 +143,13 @@ const server = createServer((request, response) => {
 
   if (url.pathname.startsWith('/c/')) {
     return send(CHECKOUT)
+  }
+  // Android's onHttpError fires for every sub-resource, favicon included, with no main-frame
+  // filter of its own — a 404 here would otherwise be indistinguishable from the checkout
+  // page itself failing to load. A no-op real server detail, not part of the protocol.
+  if (url.pathname === '/favicon.ico') {
+    response.writeHead(204)
+    return response.end()
   }
   // Awaited by the gesture-expired intent:// probe, so the navigation happens a round trip
   // after the click rather than inside the handler.

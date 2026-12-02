@@ -32,6 +32,7 @@ What you can exercise:
 | Pay — cancel at gateway                        | `onFailure` with `status: 'cancelled'`, which is **not** `failed`    |
 | Grow the block                                 | `suqo:resize` grows the sheet instead of scrolling it                |
 | Open a bank app                                | the deeplink is handed to the OS, and the WebView refuses to load it |
+| Simulate a bank's app returning via deep link   | `resumeFromUrl` → WebView re-navigates to `/payment-success` → `onSuccess`, same as a normal https return |
 | Drag the handle down / backdrop / Android back | `onClose`, exactly once                                              |
 
 The deeplink opens a real `fonepayApp://` URL. With no bank app installed the OS refuses it
