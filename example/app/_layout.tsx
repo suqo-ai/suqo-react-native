@@ -53,6 +53,10 @@ function Providers() {
         // instead of SUQO's shared checkout domain. See `app/payment-success.tsx`, the
         // route this actually lands on.
         appSuccessUrl="suqoexample://payment-success"
+        // Uncomment to render the embedded checkout in SUQO's built-in dark palette — or
+        // swap for your own colours, e.g. backgroundColor/textColor/primaryColor. See
+        // README.md "Theming the embed".
+        // theme="dark"
       >
         <Stack
           screenOptions={{
