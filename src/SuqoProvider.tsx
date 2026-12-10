@@ -13,7 +13,7 @@ import {
   originOf,
   pathAndQueryOf,
   resolveBaseUrl,
-  withAppSuccessUrl,
+  withHashParams,
 } from './urls'
 import type { CheckoutMode } from './urls'
 import { CheckoutScreen } from './ui/CheckoutScreen'
@@ -79,6 +79,26 @@ export interface SuqoProviderProps {
    * existed.
    */
   appSuccessUrl?: string
+  /**
+   * Renders the embedded checkout in SUQO's built-in dark palette. Overrides every colour
+   * option below. See README.md "Theming the embed" for the full contract and priority order.
+   *
+   * There is no per-call override for this, unlike `sessionId` — it is set once here, for the
+   * whole app.
+   */
+  theme?: string
+  /** The embed's background colour, 3- or 6-digit hex. See README.md "Theming the embed". */
+  backgroundColor?: string
+  /** The embed's text colour, 3- or 6-digit hex. See README.md "Theming the embed". */
+  textColor?: string
+  /** The embed's border colour, 3- or 6-digit hex. See README.md "Theming the embed". */
+  borderColor?: string
+  /**
+   * The embed's selected-border colour, 3- or 6-digit hex. See README.md "Theming the embed".
+   */
+  borderSelectedColor?: string
+  /** The embed's primary/accent colour, 3- or 6-digit hex. See README.md "Theming the embed". */
+  primaryColor?: string
   children: ReactNode
 }
 
@@ -139,6 +159,12 @@ export function SuqoProvider({
   onEvent,
   openUrl,
   appSuccessUrl,
+  theme,
+  backgroundColor,
+  textColor,
+  borderColor,
+  borderSelectedColor,
+  primaryColor,
   children,
 }: SuqoProviderProps) {
   // Applied during render rather than in an effect so a log from the first `open()` in a
@@ -177,9 +203,17 @@ export function SuqoProvider({
       try {
         next = {
           session: createSession(options, onEvent),
-          url: withAppSuccessUrl(
+          url: withHashParams(
             buildCheckoutUrl(resolveBaseUrl(baseUrl, mode), options.sessionId, checkoutPath),
-            appSuccessUrl
+            {
+              appSuccessUrl,
+              theme,
+              backgroundColor,
+              textColor,
+              borderColor,
+              borderSelectedColor,
+              primaryColor,
+            }
           ),
         }
       } catch (error) {
@@ -191,7 +225,19 @@ export function SuqoProvider({
       setResumedUrl(null)
       return next.session.promise
     },
-    [baseUrl, mode, checkoutPath, onEvent, appSuccessUrl]
+    [
+      baseUrl,
+      mode,
+      checkoutPath,
+      onEvent,
+      appSuccessUrl,
+      theme,
+      backgroundColor,
+      textColor,
+      borderColor,
+      borderSelectedColor,
+      primaryColor,
+    ]
   )
 
   const close = useCallback(() => {

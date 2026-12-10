@@ -82,13 +82,13 @@ export const THEME_HASH_PARAMS = [
 ] as const
 
 interface HashParams {
-  appSuccessUrl?: string
-  theme?: string
-  backgroundColor?: string
-  textColor?: string
-  borderColor?: string
-  borderSelectedColor?: string
-  primaryColor?: string
+  appSuccessUrl?: string | undefined
+  theme?: string | undefined
+  backgroundColor?: string | undefined
+  textColor?: string | undefined
+  borderColor?: string | undefined
+  borderSelectedColor?: string | undefined
+  primaryColor?: string | undefined
 }
 
 /**
