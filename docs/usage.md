@@ -286,6 +286,12 @@ from its own record.
 | `onEvent`      | —                          | A debug stream for your own logs. Not a payment signal.          |
 | `openUrl`      | —                          | Replaces `Linking.openURL` for a bank/wallet handoff. See [below](#openurl--only-for-the-scheme-that-actually-needs-it). |
 | `appSuccessUrl` | —                         | This app's own return link, for eSewa. See [below](#appsuccessurl--a-gateway-returning-straight-into-this-app). |
+| `theme`         | —                          | `'dark'` for SUQO's built-in dark palette. Overrides every colour option below. See [Theming the embed](#theming-the-embed). |
+| `backgroundColor` | —                        | The embed's background colour, 3- or 6-digit hex. See [Theming the embed](#theming-the-embed). |
+| `textColor`     | —                          | The embed's text colour, 3- or 6-digit hex. See [Theming the embed](#theming-the-embed). |
+| `borderColor`   | —                          | The embed's border colour, 3- or 6-digit hex. See [Theming the embed](#theming-the-embed). |
+| `borderSelectedColor` | —                    | The embed's selected-border colour, 3- or 6-digit hex. See [Theming the embed](#theming-the-embed). |
+| `primaryColor`  | —                          | The embed's primary/accent colour, 3- or 6-digit hex. See [Theming the embed](#theming-the-embed). |
 
 ### Safe-area insets — pass them if you can
 
@@ -351,6 +357,32 @@ buyer saw an empty sheet — it is usually a sign your own integration created t
 (most often an expired or already-used id, or — specific to this SDK — `'no-customer'`: the
 session was created with no buyer attached, which this package has no field to supply after
 the fact).
+
+### Theming the embed
+
+Three cases, in priority order:
+
+1. `theme="dark"` — SUQO's built-in dark palette. Overrides every colour prop below.
+2. No `theme`, one or more of `backgroundColor` / `textColor` / `borderColor` /
+   `borderSelectedColor` / `primaryColor` — the embedded page takes whichever of your colours
+   you give it and keeps its own default for the rest.
+3. Neither — SUQO's light defaults.
+
+Colours are 3- or 6-digit hex, with or without a leading `#` (`#fff`, `fff`, `#00A86B` all
+work). An invalid value is always dropped. Two contrast guards apply on top of that:
+`backgroundColor` and `textColor` are checked **as a pair** against WCAG AA (4.5:1) — if you set
+only one, it's checked against SUQO's default for the other, and a failing pair drops **both**,
+not just the one you set — so a dark `backgroundColor` needs a light `textColor` alongside it,
+or it won't take effect at all. `primaryColor` is checked on its own, against the Pay button's
+white label (3:1), and dropped alone if it fails. `borderColor` and `borderSelectedColor` have
+no contrast check. None of this validation happens in this package — it all happens on the
+checkout page's own side, and a value it rejects just falls back to its own default.
+
+It's safe to ship ahead of a SUQO deployment that doesn't yet understand these params: unknown
+hash fragments are simply ignored there, so an older checkout keeps rendering its own defaults.
+
+All six props are set once on `<SuqoProvider>`, for the whole app — unlike `sessionId`, there is
+no per-call override on `open()`.
 
 ## Environments and exports
 
