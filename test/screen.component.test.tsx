@@ -47,6 +47,12 @@ function mount(
     onEvent?: (event: SuqoEvent) => void
     loadingLabel?: string
     appSuccessUrl?: string
+    theme?: string
+    backgroundColor?: string
+    textColor?: string
+    borderColor?: string
+    borderSelectedColor?: string
+    primaryColor?: string
   } = {}
 ): Promise<SuqoOutcome> {
   let promise!: Promise<SuqoOutcome>
@@ -149,6 +155,18 @@ describe('opening', () => {
   it('carries no hash at all when the host set no appSuccessUrl', () => {
     mount()
     expect(webView().source.uri).not.toContain('#')
+  })
+
+  it('carries the theme param in the hash when the host set one', () => {
+    mount({}, { theme: 'dark' })
+    expect(webView().source.uri).toBe('https://test.suqo.ai/c/cks_1#theme=dark')
+  })
+
+  it('carries both appSuccessUrl and colour params, joined, when both are set', () => {
+    mount({}, { appSuccessUrl: 'suqoexample://payment-success', primaryColor: '#635BFF' })
+    expect(webView().source.uri).toBe(
+      'https://test.suqo.ai/c/cks_1#appSuccessUrl=suqoexample%3A%2F%2Fpayment-success&primaryColor=%23635BFF'
+    )
   })
 
   it('rejects a second concurrent checkout rather than stacking sheets', async () => {

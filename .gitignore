@@ -15,3 +15,6 @@ example/ios/
 *.apk
 # The example's local base URL, which is one machine's LAN address.
 example/.env
+
+# Local planning docs, not published
+docs/superpowers/

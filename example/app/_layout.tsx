@@ -53,6 +53,14 @@ function Providers() {
         // instead of SUQO's shared checkout domain. See `app/payment-success.tsx`, the
         // route this actually lands on.
         appSuccessUrl="suqoexample://payment-success"
+        // Custom colours, deliberately distinct from SUQO's own light defaults (white bg,
+        // navy text, #635BFF primary) so the effect is visible at a glance. See README.md
+        // "Theming the embed".
+        backgroundColor="#0D062D"
+        textColor="#FFFFFF"
+        borderColor="#2A2550"
+        borderSelectedColor="#1B9C85"
+        primaryColor="#1B9C85"
       >
         <Stack
           screenOptions={{
