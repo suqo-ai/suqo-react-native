@@ -10,7 +10,7 @@ import {
   pathAndQueryOf,
   resolveBaseUrl,
   SANDBOX_ORIGIN,
-  withAppSuccessUrl,
+  withHashParams,
 } from '../src/urls'
 
 describe('buildCheckoutUrl', () => {
@@ -60,18 +60,18 @@ describe('buildCheckoutUrl', () => {
   })
 })
 
-describe('withAppSuccessUrl', () => {
+describe('withHashParams', () => {
   const CHECKOUT_URL = 'https://test.suqo.ai/c/abc-123'
 
   it("appends the app's own return link as a hash, not a query param", () => {
-    expect(withAppSuccessUrl(CHECKOUT_URL, 'suqoexample://payment-success')).toBe(
+    expect(withHashParams(CHECKOUT_URL, { appSuccessUrl: 'suqoexample://payment-success' })).toBe(
       `${CHECKOUT_URL}#appSuccessUrl=suqoexample%3A%2F%2Fpayment-success`
     )
   })
 
   it('percent-encodes a value that itself carries a fragment, like an intent:// wrapper', () => {
     const value = 'intent://payment-success#Intent;scheme=suqoexample;end'
-    const result = withAppSuccessUrl(CHECKOUT_URL, value)
+    const result = withHashParams(CHECKOUT_URL, { appSuccessUrl: value })
     // Encoded once as a whole: the inner `#` must not start a second, real fragment that
     // swallows the query-parsing regex on the other end.
     expect(result).toBe(`${CHECKOUT_URL}#appSuccessUrl=${encodeURIComponent(value)}`)
@@ -79,9 +79,40 @@ describe('withAppSuccessUrl', () => {
   })
 
   it('leaves the url unchanged when nothing is given', () => {
-    expect(withAppSuccessUrl(CHECKOUT_URL, undefined)).toBe(CHECKOUT_URL)
-    expect(withAppSuccessUrl(CHECKOUT_URL, '')).toBe(CHECKOUT_URL)
-    expect(withAppSuccessUrl(CHECKOUT_URL, '   ')).toBe(CHECKOUT_URL)
+    expect(withHashParams(CHECKOUT_URL, {})).toBe(CHECKOUT_URL)
+    expect(withHashParams(CHECKOUT_URL, { appSuccessUrl: '' })).toBe(CHECKOUT_URL)
+    expect(withHashParams(CHECKOUT_URL, { appSuccessUrl: '   ' })).toBe(CHECKOUT_URL)
+  })
+
+  it('appends a single theme param', () => {
+    expect(withHashParams(CHECKOUT_URL, { theme: 'dark' })).toBe(`${CHECKOUT_URL}#theme=dark`)
+  })
+
+  it('appends multiple colour params in THEME_HASH_PARAMS order', () => {
+    expect(
+      withHashParams(CHECKOUT_URL, { backgroundColor: '#101010', textColor: '#FFFFFF' })
+    ).toBe(`${CHECKOUT_URL}#backgroundColor=%23101010&textColor=%23FFFFFF`)
+  })
+
+  it('skips an empty or whitespace-only colour value, not emitting the key at all', () => {
+    expect(withHashParams(CHECKOUT_URL, { theme: '' })).toBe(CHECKOUT_URL)
+    expect(withHashParams(CHECKOUT_URL, { primaryColor: '   ' })).toBe(CHECKOUT_URL)
+  })
+
+  it('percent-encodes a colour value containing structural URL characters', () => {
+    const result = withHashParams(CHECKOUT_URL, { primaryColor: '#00A86B&evil=1' })
+    expect(result).toBe(`${CHECKOUT_URL}#primaryColor=${encodeURIComponent('#00A86B&evil=1')}`)
+    expect(result.split('#').length).toBe(2) // exactly one '#', no second fragment opened
+  })
+
+  it('joins appSuccessUrl and theme params with one # and &, not two #s', () => {
+    const result = withHashParams(CHECKOUT_URL, {
+      appSuccessUrl: 'suqoexample://payment-success',
+      theme: 'dark',
+    })
+    expect(result.startsWith(`${CHECKOUT_URL}#appSuccessUrl=`)).toBe(true)
+    expect(result.endsWith('&theme=dark')).toBe(true)
+    expect(result.split('#').length).toBe(2)
   })
 })
 

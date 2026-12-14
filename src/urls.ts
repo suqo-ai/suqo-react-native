@@ -71,21 +71,59 @@ export function buildCheckoutUrl(
   return origin + (path.startsWith('/') ? path : `/${path}`)
 }
 
+/** Exact names the frame's `src/lib/embed/theme.ts` reads off its own URL hash. */
+export const THEME_HASH_PARAMS = [
+  'theme',
+  'backgroundColor',
+  'textColor',
+  'borderColor',
+  'borderSelectedColor',
+  'primaryColor',
+] as const
+
+interface HashParams {
+  appSuccessUrl?: string | undefined
+  theme?: string | undefined
+  backgroundColor?: string | undefined
+  textColor?: string | undefined
+  borderColor?: string | undefined
+  borderSelectedColor?: string | undefined
+  primaryColor?: string | undefined
+}
+
 /**
- * Appends the app's own return link onto the checkout URL, as `#appSuccessUrl=<encoded>`.
+ * Appends the app's own return link and/or the embed's theme/colour options onto the checkout
+ * URL, as `#appSuccessUrl=<encoded>&theme=<encoded>&...`.
  *
  * Rides in the hash, not the query string, for the same reason the browser SDK puts its host
  * origin there: NPS appends its own return parameters with a literal `?` rather than `&`, so
  * anything added to a query string that reaches a gateway comes back mangled. A hash never
- * leaves the WebView.
+ * leaves the WebView. The theme/colour params ride the same hash for the same reason — none of
+ * them survive a gateway's own `?`-joined return parameters either.
  *
- * `appSuccessUrl` is returned unset — `url` unchanged — when `appSuccessUrl` is undefined or
- * blank: most integrations need nothing here, and an empty `#appSuccessUrl=` would be worse
- * than no hash at all, something present for the checkout page to fail trying to use.
+ * Every field is trimmed, URL-encoded and otherwise unvalidated — hex-checking and
+ * contrast-guarding are the checkout page's job (`theme.ts`); this function only has to get
+ * the string there intact. A field that is undefined or blank/whitespace-only is skipped
+ * entirely: most integrations need nothing here, and an empty `#theme=` would be worse than no
+ * hash at all, something present for the checkout page to fail trying to use.
  */
-export function withAppSuccessUrl(url: string, appSuccessUrl: string | undefined): string {
-  if (typeof appSuccessUrl !== 'string' || appSuccessUrl.trim() === '') return url
-  return `${url}#appSuccessUrl=${encodeURIComponent(appSuccessUrl.trim())}`
+export function withHashParams(url: string, params: HashParams): string {
+  const entries: string[] = []
+
+  const appSuccessUrl = params.appSuccessUrl
+  if (typeof appSuccessUrl === 'string' && appSuccessUrl.trim() !== '') {
+    entries.push(`appSuccessUrl=${encodeURIComponent(appSuccessUrl.trim())}`)
+  }
+
+  for (const key of THEME_HASH_PARAMS) {
+    const value = params[key]
+    if (typeof value === 'string' && value.trim() !== '') {
+      entries.push(`${key}=${encodeURIComponent(value.trim())}`)
+    }
+  }
+
+  if (entries.length === 0) return url
+  return `${url}#${entries.join('&')}`
 }
 
 const HTTP_ORIGIN_RE = /^https?:\/\/[^/?#]*/i
